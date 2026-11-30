@@ -25,6 +25,8 @@ import static org.junit.Assert.*;
 public class HierarchicalGroupsTest {
 
     private static final String TOKEN = "test-token";
+    // The company, stated on a group write as a $company_id modifier
+    private static final JSONObject ACME = new JSONObject().put("$company_id", "acme");
 
     private MessageBuilder hgBuilder;
     private MessageBuilder legacyBuilder;
@@ -257,8 +259,6 @@ public class HierarchicalGroupsTest {
         assertThrows(IllegalArgumentException.class, () -> hgBuilder.unset("user_123", Arrays.asList("plan")));
         assertThrows(IllegalArgumentException.class,
                 () -> hgBuilder.set(MixpanelIdentity.builder().distinctId("user_123").build(), props));
-        assertThrows(IllegalArgumentException.class,
-                () -> hgBuilder.forCompany("acme").set("user_123", props));
     }
 
     @Test
@@ -289,14 +289,6 @@ public class HierarchicalGroupsTest {
         // A hierarchical groups user id cannot contain '|', so the builder refuses it
         assertThrows(IllegalArgumentException.class,
                 () -> hgBuilder.set("$company:acme|$user:user|$user:123", new JSONObject().put("a", 1)));
-    }
-
-    @Test
-    public void testForCompanyRefusesACombinedDistinctIdFromAnotherCompany() {
-        IllegalArgumentException e = assertThrows(IllegalArgumentException.class,
-            () -> hgBuilder.forCompany("other").set("$company:acme|$user:user_123", new JSONObject().put("a", 1)));
-
-        assertTrue(e.getMessage().contains("belongs to company \"acme\""));
     }
 
     @Test
@@ -472,42 +464,24 @@ public class HierarchicalGroupsTest {
     }
 
     @Test
-    public void testForCompanyAcceptsAUserFromTheBoundCompany() {
-        JSONObject envelope = hgBuilder.forCompany("acme")
-            .set(MixpanelIdentity.builder().userId("user_123").companyId("acme").build(), new JSONObject().put("role", "admin"));
-
-        assertEquals("acme", envelope.getJSONObject("message").getString("$company_id"));
-    }
-
-    @Test
-    public void testForCompanyRefusesAUserFromAnotherCompany() {
-        MixpanelIdentity user = MixpanelIdentity.builder().userId("user_123").companyId("acme").build();
-
-        IllegalArgumentException e = assertThrows(IllegalArgumentException.class,
-            () -> hgBuilder.forCompany("other").set(user, new JSONObject().put("role", "admin")));
-
-        assertTrue(e.getMessage().contains("bound to company \"other\""));
-    }
-
-    @Test
-    public void testForCompanyUpdatesAUserOnlyIdentityWithinTheBoundCompany() {
-        MixpanelIdentity userOnly = MixpanelIdentity.builder().userId("user_123").build();
-        MessageBuilder acme = hgBuilder.forCompany("acme");
-        JSONObject props = new JSONObject().put("role", "admin");
-
-        assertUserGroupMessage(acme.set(userOnly, props), "acme", "user_123");
-        assertUserGroupMessage(acme.set(userOnly, props, new JSONObject().put("$company_id", "globex")),
-                "acme", "user_123");
-    }
-
-    @Test
-    public void testUserOnlyIdentityUsesCompanyIdModifierWithoutBoundCompany() {
+    public void testUserOnlyIdentityUsesCompanyIdModifier() {
         MixpanelIdentity userOnly = MixpanelIdentity.builder().userId("user_123").build();
         JSONObject props = new JSONObject().put("role", "admin");
 
         assertUserGroupMessage(hgBuilder.set(userOnly, props, new JSONObject().put("$company_id", "acme")),
                 "acme", "user_123");
-        assertThrows(IllegalStateException.class, () -> hgBuilder.set(userOnly, props));
+    }
+
+    @Test
+    public void testUserOnlyIdentityWithoutCompanyIsRejected() {
+        MixpanelIdentity userOnly = MixpanelIdentity.builder().userId("user_123").build();
+        JSONObject props = new JSONObject().put("role", "admin");
+
+        IllegalStateException e = assertThrows(IllegalStateException.class, () -> hgBuilder.set(userOnly, props));
+        assertTrue(e.getMessage(), e.getMessage().contains("require a company"));
+        assertThrows(IllegalStateException.class,
+                () -> hgBuilder.set(userOnly, props, new JSONObject().put("$time", 1L)));
+        assertThrows(IllegalStateException.class, () -> hgBuilder.delete(userOnly));
     }
 
     @Test
@@ -552,7 +526,7 @@ public class HierarchicalGroupsTest {
         IllegalArgumentException e = assertThrows(IllegalArgumentException.class,
                 () -> hgBuilder.set(MixpanelIdentity.builder().companyId("acme").build(), new JSONObject().put("tier", "ent")));
 
-        assertTrue(e.getMessage(), e.getMessage().contains("companySet"));
+        assertTrue(e.getMessage(), e.getMessage().contains("groupSet(\"$company_id\""));
     }
 
     @Test
@@ -564,12 +538,12 @@ public class HierarchicalGroupsTest {
     // #region Group profiles
 
     @Test
-    public void testForCompanyAddsTopLevelCompanyId() {
-        JSONObject message = hgBuilder.forCompany("acme")
-            .groupSet("department", "finance", new JSONObject().put("plan", "enterprise"))
+    public void testCompanyIdModifierAddsTopLevelCompanyId() {
+        JSONObject message = hgBuilder
+            .groupSet("department", "finance", new JSONObject().put("plan", "enterprise"), ACME)
             .getJSONObject("message");
 
-        assertEquals("acme", message.getString("$company_id"));
+        assertEquals("acme", message.get("$company_id"));
         assertEquals("department", message.getString("$group_key"));
         assertEquals("finance", message.getString("$group_id"));
         assertFalse(message.getJSONObject("$set").has("$company_id"));
@@ -577,15 +551,13 @@ public class HierarchicalGroupsTest {
 
     @Test
     public void testUserAndCompanyProfilesHaveBareGroupIds() {
-        MessageBuilder acme = hgBuilder.forCompany("acme");
-
-        JSONObject user = acme.groupSet("$user_id", "user_123", new JSONObject().put("role", "admin"))
+        JSONObject user = hgBuilder.groupSet("$user_id", "user_123", new JSONObject().put("role", "admin"), ACME)
             .getJSONObject("message");
         assertEquals("$user_id", user.getString("$group_key"));
         assertEquals("user_123", user.getString("$group_id"));
         assertEquals("acme", user.getString("$company_id"));
 
-        JSONObject company = acme.groupSet("$company_id", "acme", new JSONObject().put("tier", "ent"))
+        JSONObject company = hgBuilder.groupSet("$company_id", "acme", new JSONObject().put("tier", "ent"), ACME)
             .getJSONObject("message");
         assertEquals("$company_id", company.getString("$group_key"));
         assertEquals("acme", company.getString("$group_id"));
@@ -594,19 +566,43 @@ public class HierarchicalGroupsTest {
 
     @Test
     public void testEveryGroupOperationCarriesCompany() {
-        MessageBuilder acme = hgBuilder.forCompany("acme");
         JSONObject props = new JSONObject().put("plan", "enterprise");
 
         JSONObject[] messages = {
-            acme.groupSet("department", "finance", props),
-            acme.groupSetOnce("department", "finance", props),
-            acme.groupDelete("department", "finance"),
-            acme.groupRemove("department", "finance", props),
-            acme.groupUnion("department", "finance", Collections.singletonMap("tags", new JSONArray().put("a"))),
-            acme.groupUnset("department", "finance", Arrays.asList("plan")),
+            hgBuilder.groupSet("department", "finance", props, ACME),
+            hgBuilder.groupSetOnce("department", "finance", props, ACME),
+            hgBuilder.groupDelete("department", "finance", ACME),
+            hgBuilder.groupRemove("department", "finance", props, ACME),
+            hgBuilder.groupUnion("department", "finance", Collections.singletonMap("tags", new JSONArray().put("a")),
+                    ACME),
+            hgBuilder.groupUnset("department", "finance", Arrays.asList("plan"), ACME),
+            hgBuilder.groupMessage("department", "finance", "$set", props, ACME),
         };
         for (JSONObject envelope : messages) {
-            assertEquals("acme", envelope.getJSONObject("message").getString("$company_id"));
+            assertEquals("acme", envelope.getJSONObject("message").get("$company_id"));
+        }
+    }
+
+    @Test
+    public void testEveryGroupOperationWithoutCompanyIsRejected() {
+        JSONObject props = new JSONObject().put("plan", "enterprise");
+        JSONObject noCompany = new JSONObject().put("$time", 1L);
+        List<ThrowingRunnable> calls = Arrays.asList(
+            () -> hgBuilder.groupSet("department", "finance", props),
+            () -> hgBuilder.groupSet("department", "finance", props, noCompany),
+            () -> hgBuilder.groupSetOnce("department", "finance", props),
+            () -> hgBuilder.groupDelete("department", "finance"),
+            () -> hgBuilder.groupRemove("department", "finance", props),
+            () -> hgBuilder.groupUnion("department", "finance",
+                    Collections.singletonMap("tags", new JSONArray().put("a"))),
+            () -> hgBuilder.groupUnset("department", "finance", Arrays.asList("plan")),
+            () -> hgBuilder.groupMessage("department", "finance", "$set", props, null),
+            // The company is not taken from the group id
+            () -> hgBuilder.groupSet("$company_id", "acme", props),
+            () -> hgBuilder.groupDelete("$company_id", "acme"));
+        for (ThrowingRunnable call : calls) {
+            IllegalStateException e = assertThrows("call " + calls.indexOf(call), IllegalStateException.class, call);
+            assertTrue(e.getMessage(), e.getMessage().contains("$company_id modifier"));
         }
     }
 
@@ -615,7 +611,7 @@ public class HierarchicalGroupsTest {
         IllegalStateException e = assertThrows(IllegalStateException.class,
                 () -> hgBuilder.groupSet("department", "finance", new JSONObject().put("plan", "enterprise")));
 
-        assertTrue(e.getMessage(), e.getMessage().contains("forCompany"));
+        assertTrue(e.getMessage(), e.getMessage().contains("Pass it as a $company_id modifier"));
     }
 
     @Test
@@ -624,15 +620,6 @@ public class HierarchicalGroupsTest {
         JSONObject envelope = hgBuilder.groupSet("department", "finance", new JSONObject().put("plan", "x"), modifiers);
 
         assertNotNull(envelope);
-        assertEquals("acme", envelope.getJSONObject("message").getString("$company_id"));
-    }
-
-    @Test
-    public void testForCompanyWinsOverModifier() {
-        JSONObject modifiers = new JSONObject().put("$company_id", "other");
-        JSONObject envelope = hgBuilder.forCompany("acme")
-            .groupSet("department", "finance", new JSONObject().put("plan", "x"), modifiers);
-
         assertEquals("acme", envelope.getJSONObject("message").getString("$company_id"));
     }
 
@@ -655,41 +642,27 @@ public class HierarchicalGroupsTest {
     }
 
     @Test
-    public void testForCompanyRejectsEmpty() {
-        assertThrows(IllegalArgumentException.class, () -> hgBuilder.forCompany(""));
-        assertThrows(IllegalArgumentException.class, () -> hgBuilder.forCompany(null));
-    }
-
-    @Test
-    public void testForCompanyKeepsAddAndAppendRejected() {
-        assertThrows(UnsupportedOperationException.class,
-                () -> hgBuilder.forCompany("acme").increment("user_123", Collections.singletonMap("logins", 1L)));
-    }
-
-    @Test
     public void testUnsupportedGroupOperationThrows() {
-        MessageBuilder acme = hgBuilder.forCompany("acme");
         for (String operation : Arrays.asList("$add", "$append", "$merge")) {
             UnsupportedOperationException e = assertThrows(UnsupportedOperationException.class,
-                    () -> acme.groupMessage("company", "acme", operation, new JSONObject().put("seats", 1), null));
+                    () -> hgBuilder.groupMessage("company", "acme", operation, new JSONObject().put("seats", 1), ACME));
             assertTrue(e.getMessage(), e.getMessage().startsWith(operation + " is not supported"));
         }
     }
 
     @Test
     public void testUnsupportedGroupModifierOperationThrows() {
-        MessageBuilder acme = hgBuilder.forCompany("acme");
         JSONObject properties = new JSONObject().put("seats", 1);
         for (String operation : Arrays.asList("$add", "$append", "$merge", "$foo")) {
-            JSONObject modifiers = new JSONObject().put(operation, properties);
+            JSONObject modifiers = new JSONObject().put("$company_id", "acme").put(operation, properties);
             UnsupportedOperationException e = assertThrows(UnsupportedOperationException.class,
-                    () -> acme.groupMessage("company", "acme", "$set", properties, modifiers));
+                    () -> hgBuilder.groupMessage("company", "acme", "$set", properties, modifiers));
             assertTrue(e.getMessage(), e.getMessage().startsWith(operation + " is not supported"));
             assertThrows(UnsupportedOperationException.class,
-                    () -> acme.groupSet("company", "acme", properties, modifiers));
+                    () -> hgBuilder.groupSet("company", "acme", properties, modifiers));
             // Before the company check, as for the actionType
-            assertThrows(UnsupportedOperationException.class,
-                    () -> hgBuilder.groupMessage("company", "acme", "$set", properties, modifiers));
+            assertThrows(UnsupportedOperationException.class, () -> hgBuilder.groupMessage("company", "acme", "$set",
+                    properties, new JSONObject().put(operation, properties)));
         }
     }
 
@@ -727,86 +700,35 @@ public class HierarchicalGroupsTest {
     @Test
     public void testSupportedGroupOperationsBuild() {
         JSONObject properties = new JSONObject().put("seats", 1);
-        MessageBuilder acme = hgBuilder.forCompany("acme");
 
-        assertNotNull(acme.groupSet("department", "finance", properties));
-        assertNotNull(acme.groupSetOnce("department", "finance", properties));
-        assertNotNull(acme.groupUnset("department", "finance", Arrays.asList("seats")));
-        assertNotNull(acme.groupUnion("department", "finance",
-                Collections.singletonMap("tags", new JSONArray().put("a"))));
-        assertNotNull(acme.groupRemove("department", "finance", properties));
-        assertNotNull(acme.groupDelete("department", "finance"));
+        assertNotNull(hgBuilder.groupSet("department", "finance", properties, ACME));
+        assertNotNull(hgBuilder.groupSetOnce("department", "finance", properties, ACME));
+        assertNotNull(hgBuilder.groupUnset("department", "finance", Arrays.asList("seats"), ACME));
+        assertNotNull(hgBuilder.groupUnion("department", "finance",
+                Collections.singletonMap("tags", new JSONArray().put("a")), ACME));
+        assertNotNull(hgBuilder.groupRemove("department", "finance", properties, ACME));
+        assertNotNull(hgBuilder.groupDelete("department", "finance", ACME));
     }
 
-    /** A company method call, followed by the equivalent group method call with the company named twice. */
-    private static List<Function<MessageBuilder, JSONObject>> companyAndGroupCalls(JSONObject modifiers) {
+    @Test
+    public void testCompanyProfileStatesTheCompanyTwice() {
         JSONObject props = new JSONObject().put("plan", "enterprise");
-        Map<String, JSONArray> union = Collections.singletonMap("tags", new JSONArray().put("a"));
-        List<String> unset = Arrays.asList("plan");
-        if (modifiers == null) {
-            return Arrays.asList(
-                b -> b.companySet(props), b -> b.groupSet("$company_id", "acme", props),
-                b -> b.companySetOnce(props), b -> b.groupSetOnce("$company_id", "acme", props),
-                b -> b.companyDelete(), b -> b.groupDelete("$company_id", "acme"),
-                b -> b.companyRemove(props), b -> b.groupRemove("$company_id", "acme", props),
-                b -> b.companyUnion(union), b -> b.groupUnion("$company_id", "acme", union),
-                b -> b.companyUnset(unset), b -> b.groupUnset("$company_id", "acme", unset));
-        }
-        return Arrays.asList(
-            b -> b.companySet(props, modifiers), b -> b.groupSet("$company_id", "acme", props, modifiers),
-            b -> b.companySetOnce(props, modifiers), b -> b.groupSetOnce("$company_id", "acme", props, modifiers),
-            b -> b.companyDelete(modifiers), b -> b.groupDelete("$company_id", "acme", modifiers),
-            b -> b.companyRemove(props, modifiers), b -> b.groupRemove("$company_id", "acme", props, modifiers),
-            b -> b.companyUnion(union, modifiers), b -> b.groupUnion("$company_id", "acme", union, modifiers),
-            b -> b.companyUnset(unset, modifiers), b -> b.groupUnset("$company_id", "acme", unset, modifiers));
-    }
-
-    private static void assertCompanyMethodsMatchGroupMethods(MessageBuilder acme, JSONObject modifiers) {
-        List<Function<MessageBuilder, JSONObject>> calls = companyAndGroupCalls(modifiers);
-        for (int i = 0; i < calls.size(); i += 2) {
-            JSONObject company = calls.get(i).apply(acme);
-            JSONObject group = calls.get(i + 1).apply(acme);
-            if (modifiers == null) {
-                // $time is the build time, so it can differ between the two calls.
-                company.getJSONObject("message").remove("$time");
-                group.getJSONObject("message").remove("$time");
-            }
-            assertEquals(group.toString(), company.toString());
-
-            JSONObject message = company.getJSONObject("message");
+        JSONObject[] messages = {
+            hgBuilder.groupSet("$company_id", "acme", props, ACME),
+            hgBuilder.groupSetOnce("$company_id", "acme", props, ACME),
+            hgBuilder.groupDelete("$company_id", "acme", ACME),
+            hgBuilder.groupRemove("$company_id", "acme", props, ACME),
+            hgBuilder.groupUnion("$company_id", "acme", Collections.singletonMap("tags", new JSONArray().put("a")),
+                    ACME),
+            hgBuilder.groupUnset("$company_id", "acme", Arrays.asList("plan"), ACME),
+            hgBuilder.groupMessage("$company_id", "acme", "$set", props, ACME),
+        };
+        for (JSONObject envelope : messages) {
+            assertEquals("group", envelope.getString("message_type"));
+            JSONObject message = envelope.getJSONObject("message");
             assertEquals("$company_id", message.getString("$group_key"));
             assertEquals("acme", message.getString("$group_id"));
-            assertEquals("acme", message.getString("$company_id"));
-        }
-    }
-
-    @Test
-    public void testCompanyMethodsMatchGroupMethodsWithBoundCompany() {
-        assertCompanyMethodsMatchGroupMethods(hgBuilder.forCompany("acme"), null);
-        assertCompanyMethodsMatchGroupMethods(legacyBuilder.forCompany("acme"), null);
-    }
-
-    @Test
-    public void testCompanyMethodsWithModifiersMatchGroupMethodsWithBoundCompany() {
-        JSONObject modifiers = new JSONObject().put("$time", 1234567890L).put("$ignore_time", true);
-        assertCompanyMethodsMatchGroupMethods(hgBuilder.forCompany("acme"), modifiers);
-        assertCompanyMethodsMatchGroupMethods(legacyBuilder.forCompany("acme"), modifiers);
-    }
-
-    @Test
-    public void testCompanyMethodsWithoutBoundCompanyAreRejected() {
-        String[] names = {"companySet", "companySetOnce", "companyDelete", "companyRemove", "companyUnion",
-            "companyUnset"};
-        for (JSONObject modifiers : Arrays.asList(null, new JSONObject().put("$company_id", "acme"))) {
-            List<Function<MessageBuilder, JSONObject>> calls = companyAndGroupCalls(modifiers);
-            for (MessageBuilder unbound : Arrays.asList(hgBuilder, legacyBuilder)) {
-                for (int i = 0; i < calls.size(); i += 2) {
-                    Function<MessageBuilder, JSONObject> call = calls.get(i);
-                    IllegalStateException e = assertThrows(IllegalStateException.class, () -> call.apply(unbound));
-                    assertTrue(e.getMessage(), e.getMessage().contains("forCompany"));
-                    assertTrue(e.getMessage(), e.getMessage().startsWith(names[i / 2]));
-                }
-            }
+            assertEquals("acme", message.get("$company_id"));
         }
     }
 
@@ -832,17 +754,9 @@ public class HierarchicalGroupsTest {
             IllegalArgumentException e = assertThrows(IllegalArgumentException.class, () -> call.apply(builder));
             assertTrue(e.getMessage(), e.getMessage().contains("$company_id=globex"));
             assertTrue(e.getMessage(), e.getMessage().contains("company " + company));
-            assertTrue(e.getMessage(), e.getMessage().contains("forCompany(globex)"));
+            assertTrue(e.getMessage(), e.getMessage().contains("$company_id modifier"));
             assertTrue(e.getMessage(), e.getMessage().endsWith("Nothing sent"));
         }
-    }
-
-    @Test
-    public void testCompanyGroupWithAnotherBoundCompanyIsRejected() {
-        // The service writes a $company_id group update to the top-level $company_id's profile.
-        assertCompanyGroupMismatchRejected(hgBuilder.forCompany("acme"), null, "acme");
-        assertCompanyGroupMismatchRejected(hgBuilder.forCompany("acme"),
-            new JSONObject().put("$company_id", "globex"), "acme");
     }
 
     @Test
@@ -853,16 +767,17 @@ public class HierarchicalGroupsTest {
     @Test
     public void testGenericCompanyGroupMessageWithAnotherCompanyIsRejected() {
         IllegalArgumentException e = assertThrows(IllegalArgumentException.class,
-            () -> hgBuilder.forCompany("acme").groupMessage("$company_id", "globex", "$set_once",
-                new JSONObject().put("plan", "pro"), null));
+            () -> hgBuilder.groupMessage("$company_id", "globex", "$set_once",
+                new JSONObject().put("plan", "pro"), ACME));
         assertEquals("Group $company_id=globex does not match company acme. A company profile is updated "
-            + "through forCompany(globex).companySet and the other company methods. Nothing sent", e.getMessage());
+            + "with group key $company_id, the company as the group id, and the same company as the $company_id "
+            + "modifier. Nothing sent", e.getMessage());
     }
 
     @Test
-    public void testCompanyGroupMatchingBoundCompanyIsSentUnchanged() {
-        JSONObject modifiers = new JSONObject().put("$time", 1234567890L);
-        JSONObject envelope = hgBuilder.forCompany("globex")
+    public void testCompanyGroupMatchingCompanyIdModifierIsSentUnchanged() {
+        JSONObject modifiers = new JSONObject().put("$time", 1234567890L).put("$company_id", "globex");
+        JSONObject envelope = hgBuilder
             .groupSet("$company_id", "globex", new JSONObject().put("plan", "pro"), modifiers);
 
         JSONObject expected = new JSONObject()
@@ -893,7 +808,7 @@ public class HierarchicalGroupsTest {
             new JSONObject().put("$company_id", 7)).getJSONObject("message");
 
         assertEquals("7", message.getString("$group_id"));
-        // Written as a string, as a bound company is
+        // Written as a string
         assertEquals("7", message.get("$company_id"));
         assertThrows(IllegalArgumentException.class, () -> hgBuilder.groupSet("$company_id", "8",
             new JSONObject().put("plan", "pro"), new JSONObject().put("$company_id", 7)));
@@ -901,8 +816,8 @@ public class HierarchicalGroupsTest {
 
     @Test
     public void testCompanyGroupMismatchUnchangedForLegacy() {
-        for (Function<MessageBuilder, JSONObject> call : globexCompanyGroupCalls(null)) {
-            JSONObject message = call.apply(legacyBuilder.forCompany("acme")).getJSONObject("message");
+        for (Function<MessageBuilder, JSONObject> call : globexCompanyGroupCalls(ACME)) {
+            JSONObject message = call.apply(legacyBuilder).getJSONObject("message");
             assertEquals("globex", message.getString("$group_id"));
             assertEquals("acme", message.getString("$company_id"));
         }
@@ -917,9 +832,9 @@ public class HierarchicalGroupsTest {
         IllegalArgumentException e = assertThrows(IllegalArgumentException.class,
                 () -> hgBuilder.delete(user, new JSONObject().put("$group_key", "$company_id")));
         assertTrue(e.getMessage(), e.getMessage().startsWith("$group_key modifier"));
-        assertThrows(IllegalArgumentException.class, () -> hgBuilder.forCompany("acme")
+        assertThrows(IllegalArgumentException.class, () -> hgBuilder
                 .delete(MixpanelIdentity.builder().userId("user_123").build(),
-                        new JSONObject().put("$group_key", "$company_id")));
+                        new JSONObject().put("$group_key", "$company_id").put("$company_id", "acme")));
         assertThrows(IllegalArgumentException.class, () -> hgBuilder.delete(COMBINED,
                 new JSONObject().put("$group_key", "$company_id")));
         assertThrows(IllegalArgumentException.class, () -> hgBuilder.peopleMessage(COMBINED, "$delete",
@@ -929,7 +844,6 @@ public class HierarchicalGroupsTest {
     @Test
     public void testRetargetingModifiersAreRefusedOnEveryHierarchicalProfilePath() {
         MixpanelIdentity user = MixpanelIdentity.builder().userId("user_123").companyId("acme").build();
-        MessageBuilder acme = hgBuilder.forCompany("acme");
         JSONObject props = new JSONObject().put("plan", "pro");
         List<JSONObject> retargets = Arrays.asList(
                 new JSONObject().put("$group_id", "user_456"),
@@ -937,14 +851,15 @@ public class HierarchicalGroupsTest {
                 new JSONObject().put("$token", "other-token"));
         for (JSONObject modifiers : retargets) {
             String key = JSONObject.getNames(modifiers)[0];
+            modifiers.put("$company_id", "acme");
             List<ThrowingRunnable> calls = Arrays.asList(
                     () -> hgBuilder.set(user, props, modifiers),
                     () -> hgBuilder.set(COMBINED, props, modifiers),
                     () -> hgBuilder.peopleMessage(COMBINED, "$set", props, modifiers),
-                    () -> acme.groupSet("department", "finance", props, modifiers),
-                    () -> acme.groupMessage("department", "finance", "$set", props, modifiers),
-                    () -> acme.companySet(props, modifiers),
-                    () -> acme.companyDelete(modifiers));
+                    () -> hgBuilder.groupSet("department", "finance", props, modifiers),
+                    () -> hgBuilder.groupMessage("department", "finance", "$set", props, modifiers),
+                    () -> hgBuilder.groupSet("$company_id", "acme", props, modifiers),
+                    () -> hgBuilder.groupDelete("$company_id", "acme", modifiers));
             for (ThrowingRunnable call : calls) {
                 IllegalArgumentException e = assertThrows(key + " call " + calls.indexOf(call),
                         IllegalArgumentException.class, call);
@@ -975,7 +890,7 @@ public class HierarchicalGroupsTest {
         assertUserGroupMessage(hgBuilder.set(COMBINED, new JSONObject().put("plan", "pro"), modifiers),
                 "acme", "user_123");
 
-        JSONObject company = hgBuilder.forCompany("acme").companySet(new JSONObject().put("plan", "pro"),
+        JSONObject company = hgBuilder.groupSet("$company_id", "acme", new JSONObject().put("plan", "pro"),
                 modifiers).getJSONObject("message");
         assertEquals("$company_id", company.getString("$group_key"));
         assertEquals("acme", company.getString("$group_id"));
@@ -1169,13 +1084,13 @@ public class HierarchicalGroupsTest {
     }
 
     @Test
-    public void testForCompanyRejectsWhitespaceOnly() {
-        for (MessageBuilder builder : Arrays.asList(hgBuilder, legacyBuilder)) {
-            assertThrows(IllegalArgumentException.class, () -> builder.forCompany(" "));
-            assertThrows(IllegalArgumentException.class, () -> builder.forCompany("\t "));
+    public void testCompanyIdModifierRejectsWhitespaceOnly() {
+        for (String blank : Arrays.asList(" ", "\t ")) {
+            assertThrows(IllegalArgumentException.class, () -> hgBuilder.groupSet("$company_id", blank,
+                    new JSONObject().put("a", 1), new JSONObject().put("$company_id", blank)));
         }
-        assertEquals(" acme ", hgBuilder.forCompany(" acme ")
-                .companySet(new JSONObject().put("a", 1)).getJSONObject("message").getString("$company_id"));
+        assertEquals(" acme ", hgBuilder.groupSet("$company_id", " acme ", new JSONObject().put("a", 1),
+                new JSONObject().put("$company_id", " acme ")).getJSONObject("message").getString("$company_id"));
     }
 
     @Test
@@ -1472,15 +1387,9 @@ public class HierarchicalGroupsTest {
         // MixpanelIdentity itself is mode-agnostic, and non-hierarchical ids may contain '|'.
         MixpanelIdentity identity = MixpanelIdentity.builder().userId("user|123").build();
         assertEquals("user|123", eventProperties(legacyBuilder.event(identity, "Signup", null)).getString("$user_id"));
-        assertEquals("ac|me", legacyBuilder.forCompany("ac|me")
-                .groupSet("team", "a", new JSONObject()).getJSONObject("message").getString("$company_id"));
-    }
-
-    @Test
-    public void testPipeInForCompanyIsRefusedOnHierarchicalBuilder() {
-        IllegalArgumentException e = assertThrows(IllegalArgumentException.class,
-                () -> hgBuilder.forCompany("ac|me"));
-        assertTrue(e.getMessage(), e.getMessage().contains("contains '|'"));
+        assertEquals("ac|me", legacyBuilder
+                .groupSet("team", "a", new JSONObject(), new JSONObject().put("$company_id", "ac|me"))
+                .getJSONObject("message").getString("$company_id"));
     }
 
     @Test
@@ -1532,7 +1441,6 @@ public class HierarchicalGroupsTest {
     public void testIgnoreAliasIsRefusedOnHierarchicalProfileWrites() {
         JSONObject modifiers = new JSONObject().put("$ignore_alias", true).put("$company_id", "acme");
         JSONObject props = new JSONObject().put("plan", "pro");
-        MessageBuilder acme = hgBuilder.forCompany("acme");
         List<ThrowingRunnable> calls = Arrays.asList(
                 () -> hgBuilder.set(MixpanelIdentity.builder().userId("user_123").companyId("acme").build(),
                         props, modifiers),
@@ -1540,8 +1448,7 @@ public class HierarchicalGroupsTest {
                 () -> hgBuilder.peopleMessage(COMBINED, "$set", props, modifiers),
                 () -> hgBuilder.groupSet("team", "a", props, modifiers),
                 () -> hgBuilder.groupMessage("team", "a", "$set", props, modifiers),
-                () -> acme.groupSet("team", "a", props, modifiers),
-                () -> acme.companySet(props, modifiers));
+                () -> hgBuilder.groupSet("$company_id", "acme", props, modifiers));
         for (ThrowingRunnable call : calls) {
             IllegalArgumentException e = assertThrows("call " + calls.indexOf(call),
                     IllegalArgumentException.class, call);
@@ -1553,13 +1460,11 @@ public class HierarchicalGroupsTest {
     public void testDistinctIdIsRefusedOnHierarchicalGroupWrites() {
         JSONObject modifiers = new JSONObject().put("$distinct_id", "x").put("$company_id", "acme");
         JSONObject props = new JSONObject().put("seats", 1);
-        MessageBuilder acme = hgBuilder.forCompany("acme");
         List<ThrowingRunnable> calls = Arrays.asList(
                 () -> hgBuilder.groupSet("team", "a", props, modifiers),
                 () -> hgBuilder.groupMessage("team", "a", "$set", props, modifiers),
-                () -> acme.groupSet("team", "a", props, modifiers),
-                () -> acme.companySet(props, modifiers),
-                () -> acme.companyDelete(modifiers));
+                () -> hgBuilder.groupSet("$company_id", "acme", props, modifiers),
+                () -> hgBuilder.groupDelete("$company_id", "acme", modifiers));
         for (ThrowingRunnable call : calls) {
             IllegalArgumentException e = assertThrows("call " + calls.indexOf(call),
                     IllegalArgumentException.class, call);

@@ -40,7 +40,6 @@ public class MessageBuilder {
 
     private final String mToken;
     private final boolean mHierarchicalGroups;
-    private final String mCompanyId;
 
     public MessageBuilder(String token) {
         this(token, false);
@@ -64,8 +63,15 @@ public class MessageBuilder {
      * {@code /engage}: the distinct id overloads, such as {@link #set(String, JSONObject)}, accept
      * only a distinct id of the form {@code $company:{company}|$user:{user}}, send it to
      * {@code /groups} as that user's profile within the company, and throw
-     * {@link IllegalArgumentException} for any other distinct id. Group profile messages require a
-     * known company, either through {@link #forCompany(String)} or a {@code $company_id} modifier.
+     * {@link IllegalArgumentException} for any other distinct id. Every group profile message must
+     * state its company in a {@code $company_id} modifier, including the company's own profile:
+     * <pre>
+     * {@code
+     *     JSONObject company = new JSONObject().put("$company_id", "acme");
+     *     messageBuilder.groupSet("department", "finance", departmentProperties, company);
+     *     messageBuilder.groupSet("$company_id", "acme", companyProperties, company);
+     * }
+     * </pre>
      *
      * On a hierarchical groups project, also set
      * {@link com.mixpanel.mixpanelapi.featureflags.config.BaseFlagsConfig.Builder#hierarchicalGroups(boolean)}
@@ -75,56 +81,8 @@ public class MessageBuilder {
      * @param hierarchicalGroups true if the project uses hierarchical groups
      */
     public MessageBuilder(String token, boolean hierarchicalGroups) {
-        this(token, hierarchicalGroups, null);
-    }
-
-    private MessageBuilder(String token, boolean hierarchicalGroups, String companyId) {
         mToken = token;
         mHierarchicalGroups = hierarchicalGroups;
-        mCompanyId = companyId;
-    }
-
-    /**
-     * Returns a MessageBuilder that adds {@code $company_id} to every group profile
-     * message it builds. Hierarchical group projects require {@code $company_id} on
-     * every {@code /groups} write, including the company's own profile and user profiles. The
-     * company methods, such as {@link #companySet(JSONObject)}, build messages for the bound
-     * company's own profile:
-     * <pre>
-     * {@code
-     *     MessageBuilder acme = messageBuilder.forCompany("acme");
-     *     acme.companySet(companyProperties);
-     *     acme.groupSet("department", "finance", departmentProperties);
-     * }
-     * </pre>
-     *
-     * forCompany is meant for messages that carry no identity: the company's own profile and
-     * custom group profiles. Build events and user profiles with a {@link MixpanelIdentity} that
-     * names the company. Events from a bound builder don't add the bound company.
-     *
-     * User profile updates made with a {@link MixpanelIdentity} use the identity's own company and do
-     * not need a bound company; a bound builder throws {@link IllegalArgumentException} for a user
-     * from another company, and updates a user-only identity's profile within the bound company.
-     * A bound builder also throws {@link IllegalArgumentException} for a {@code $company_id} group
-     * whose group id is not the bound company, since the top-level {@code $company_id} decides which
-     * company profile is written.
-     *
-     * @param companyId the id of the top-level company
-     * @return a new MessageBuilder bound to the given company
-     * @throws IllegalArgumentException if companyId is null, empty or only whitespace, or on a
-     *           hierarchical groups builder if it contains {@code |}
-     */
-    public MessageBuilder forCompany(String companyId) {
-        if (companyId == null || companyId.isEmpty()) {
-            throw new IllegalArgumentException("companyId must be non-empty");
-        }
-        if (MixpanelIdentity.isBlank(companyId)) {
-            throw new IllegalArgumentException("companyId must not be only whitespace");
-        }
-        if (mHierarchicalGroups) {
-            requireNoSeparator(companyId, "companyId");
-        }
-        return new MessageBuilder(mToken, mHierarchicalGroups, companyId);
     }
 
     /***
@@ -917,14 +875,12 @@ public class MessageBuilder {
         }
         if (identity.getUserId() == null) {
             throw new IllegalArgumentException("User profile updates require a user id, and " + identity
-                    + " has none. Use forCompany(companyId).companySet(properties) to update the company's "
-                    + "profile.");
+                    + " has none. Use groupSet(\"$company_id\", companyId, properties, modifiers) with a "
+                    + "$company_id modifier to update the company's profile.");
         }
-        requireBoundCompany(identity.getCompanyId(), identity.toString());
-        // A user-only identity takes the bound company, which then wins over a $company_id modifier.
-        String companyId = identity.getCompanyId() != null ? identity.getCompanyId() : mCompanyId;
+        // A user-only identity takes its company from a $company_id modifier.
         return buildGroupMessage(USER_ID_GROUP_KEY, identity.getUserId(), actionType, properties, modifiers,
-                companyId);
+                identity.getCompanyId());
     }
 
     /**
@@ -1114,21 +1070,8 @@ public class MessageBuilder {
             requireCombinedPartMatches(distinctId, "company", identity.getCompanyId(), COMPANY_ID_GROUP_KEY,
                     hasCompanyIdModifier(groupModifiers) ? groupModifiers.opt(COMPANY_ID_GROUP_KEY) : null);
         }
-        requireBoundCompany(identity.getCompanyId(), "\"" + distinctId + "\"");
         return buildGroupMessage(USER_ID_GROUP_KEY, identity.getUserId(), actionType, properties, groupModifiers,
                 identity.getCompanyId());
-    }
-
-    /**
-     * A builder bound with {@link #forCompany(String)} refuses a user from another company rather
-     * than silently building an update of that company's user profile.
-     */
-    private void requireBoundCompany(String companyId, String described) {
-        if (companyId != null && mCompanyId != null && !companyId.equals(mCompanyId)) {
-            throw new IllegalArgumentException("This builder is bound to company \"" + mCompanyId + "\", but "
-                    + described + " belongs to company \"" + companyId + "\". Update the user through a builder "
-                    + "for that company, or one without forCompany.");
-        }
     }
 
     /**
@@ -1354,194 +1297,6 @@ public class MessageBuilder {
     }
 
     /**
-     * Sets properties on the profile of the company bound with {@link #forCompany(String)},
-     * creating the profile if needed. Existing values for the given properties are replaced.
-     * Builds the same message as {@code groupSet("$company_id", companyId, properties)} on this builder.
-     *
-     * @param properties a collection of properties to set on the company profile. Each key
-     *            in the properties argument will be updated on the profile.
-     * @return company profile set message for consumption by MixpanelAPI
-     * @throws IllegalStateException if this builder has no company bound with {@link #forCompany(String)}
-     */
-    public JSONObject companySet(JSONObject properties) {
-        return companySet(properties, null);
-    }
-
-    /**
-     * Sets properties on the profile of the company bound with {@link #forCompany(String)},
-     * creating the profile if needed. Existing values for the given properties are replaced.
-     * Builds the same message as {@code groupSet("$company_id", companyId, properties, modifiers)}
-     * on this builder.
-     *
-     * @param properties a collection of properties to set on the company profile. Each key
-     *            in the properties argument will be updated on the profile.
-     * @param modifiers Modifiers associated with the update message. (for example "$time" or "$ignore_time").
-     *            this can be null- if non-null, the keys and values in the modifiers
-     *            object will be associated directly with the update.
-     * @return company profile set message for consumption by MixpanelAPI
-     * @throws IllegalStateException if this builder has no company bound with {@link #forCompany(String)}
-     */
-    public JSONObject companySet(JSONObject properties, JSONObject modifiers) {
-        return groupSet(COMPANY_ID_GROUP_KEY, requireBoundCompanyId("companySet"), properties, modifiers);
-    }
-
-    /**
-     * Sets properties if they do not already exist on the profile of the company bound with
-     * {@link #forCompany(String)}.
-     * Builds the same message as {@code groupSetOnce("$company_id", companyId, properties)} on this builder.
-     *
-     * @param properties a collection of properties to set on the company profile. Each key
-     *            in the properties argument will be updated on the profile.
-     * @return company profile setOnce message for consumption by MixpanelAPI
-     * @throws IllegalStateException if this builder has no company bound with {@link #forCompany(String)}
-     */
-    public JSONObject companySetOnce(JSONObject properties) {
-        return companySetOnce(properties, null);
-    }
-
-    /**
-     * Sets properties if they do not already exist on the profile of the company bound with
-     * {@link #forCompany(String)}.
-     * Builds the same message as {@code groupSetOnce("$company_id", companyId, properties, modifiers)}
-     * on this builder.
-     *
-     * @param properties a collection of properties to set on the company profile. Each key
-     *            in the properties argument will be updated on the profile.
-     * @param modifiers Modifiers associated with the update message. (for example "$time" or "$ignore_time").
-     *            this can be null- if non-null, the keys and values in the modifiers
-     *            object will be associated directly with the update.
-     * @return company profile setOnce message for consumption by MixpanelAPI
-     * @throws IllegalStateException if this builder has no company bound with {@link #forCompany(String)}
-     */
-    public JSONObject companySetOnce(JSONObject properties, JSONObject modifiers) {
-        return groupSetOnce(COMPANY_ID_GROUP_KEY, requireBoundCompanyId("companySetOnce"), properties, modifiers);
-    }
-
-    /**
-     * Deletes the profile of the company bound with {@link #forCompany(String)}.
-     * Builds the same message as {@code groupDelete("$company_id", companyId)} on this builder.
-     *
-     * @return company profile delete message for consumption by MixpanelAPI
-     * @throws IllegalStateException if this builder has no company bound with {@link #forCompany(String)}
-     */
-    public JSONObject companyDelete() {
-        return companyDelete(null);
-    }
-
-    /**
-     * Deletes the profile of the company bound with {@link #forCompany(String)}.
-     * Builds the same message as {@code groupDelete("$company_id", companyId, modifiers)} on this builder.
-     *
-     * @param modifiers Modifiers associated with the update message. (for example "$time" or "$ignore_time").
-     *            this can be null- if non-null, the keys and values in the modifiers
-     *            object will be associated directly with the update.
-     * @return company profile delete message for consumption by MixpanelAPI
-     * @throws IllegalStateException if this builder has no company bound with {@link #forCompany(String)}
-     */
-    public JSONObject companyDelete(JSONObject modifiers) {
-        return groupDelete(COMPANY_ID_GROUP_KEY, requireBoundCompanyId("companyDelete"), modifiers);
-    }
-
-    /**
-     * For each key and value in the properties argument, attempts to remove that value from a list
-     * associated with the key in the profile of the company bound with {@link #forCompany(String)}.
-     * Builds the same message as {@code groupRemove("$company_id", companyId, properties)} on this builder.
-     *
-     * @param properties properties for the remove operation
-     * @return company profile remove message for consumption by MixpanelAPI
-     * @throws IllegalStateException if this builder has no company bound with {@link #forCompany(String)}
-     */
-    public JSONObject companyRemove(JSONObject properties) {
-        return companyRemove(properties, null);
-    }
-
-    /**
-     * For each key and value in the properties argument, attempts to remove that value from a list
-     * associated with the key in the profile of the company bound with {@link #forCompany(String)}.
-     * Builds the same message as {@code groupRemove("$company_id", companyId, properties, modifiers)}
-     * on this builder.
-     *
-     * @param properties properties for the remove operation
-     * @param modifiers Modifiers associated with the update message. (for example "$time" or "$ignore_time").
-     *            this can be null- if non-null, the keys and values in the modifiers
-     *            object will be associated directly with the update.
-     * @return company profile remove message for consumption by MixpanelAPI
-     * @throws IllegalStateException if this builder has no company bound with {@link #forCompany(String)}
-     */
-    public JSONObject companyRemove(JSONObject properties, JSONObject modifiers) {
-        return groupRemove(COMPANY_ID_GROUP_KEY, requireBoundCompanyId("companyRemove"), properties, modifiers);
-    }
-
-    /**
-     * Merges list-valued properties into the profile of the company bound with
-     * {@link #forCompany(String)}, ignoring duplicate list values.
-     * Builds the same message as {@code groupUnion("$company_id", companyId, properties)} on this builder.
-     *
-     * @param properties properties for the union operation
-     * @return company profile union message for consumption by MixpanelAPI
-     * @throws IllegalStateException if this builder has no company bound with {@link #forCompany(String)}
-     */
-    public JSONObject companyUnion(Map<String, JSONArray> properties) {
-        return companyUnion(properties, null);
-    }
-
-    /**
-     * Merges list-valued properties into the profile of the company bound with
-     * {@link #forCompany(String)}, ignoring duplicate list values.
-     * Builds the same message as {@code groupUnion("$company_id", companyId, properties, modifiers)}
-     * on this builder.
-     *
-     * @param properties properties for the union operation
-     * @param modifiers Modifiers associated with the update message. (for example "$time" or "$ignore_time").
-     *            this can be null- if non-null, the keys and values in the modifiers
-     *            object will be associated directly with the update.
-     * @return company profile union message for consumption by MixpanelAPI
-     * @throws IllegalStateException if this builder has no company bound with {@link #forCompany(String)}
-     */
-    public JSONObject companyUnion(Map<String, JSONArray> properties, JSONObject modifiers) {
-        return groupUnion(COMPANY_ID_GROUP_KEY, requireBoundCompanyId("companyUnion"), properties, modifiers);
-    }
-
-    /**
-     * Removes the properties named in propertyNames from the profile of the company bound with
-     * {@link #forCompany(String)}.
-     * Builds the same message as {@code groupUnset("$company_id", companyId, propertyNames)} on this builder.
-     *
-     * @param propertyNames properties for the unset operation
-     * @return company profile unset message for consumption by MixpanelAPI
-     * @throws IllegalStateException if this builder has no company bound with {@link #forCompany(String)}
-     */
-    public JSONObject companyUnset(Collection<String> propertyNames) {
-        return companyUnset(propertyNames, null);
-    }
-
-    /**
-     * Removes the properties named in propertyNames from the profile of the company bound with
-     * {@link #forCompany(String)}.
-     * Builds the same message as {@code groupUnset("$company_id", companyId, propertyNames, modifiers)}
-     * on this builder.
-     *
-     * @param propertyNames properties for the unset operation
-     * @param modifiers Modifiers associated with the update message. (for example "$time" or "$ignore_time").
-     *            this can be null- if non-null, the keys and values in the modifiers
-     *            object will be associated directly with the update.
-     * @return company profile unset message for consumption by MixpanelAPI
-     * @throws IllegalStateException if this builder has no company bound with {@link #forCompany(String)}
-     */
-    public JSONObject companyUnset(Collection<String> propertyNames, JSONObject modifiers) {
-        return groupUnset(COMPANY_ID_GROUP_KEY, requireBoundCompanyId("companyUnset"), propertyNames, modifiers);
-    }
-
-    private String requireBoundCompanyId(String method) {
-        if (mCompanyId == null) {
-            throw new IllegalStateException(method + " builds a message for the profile of the company bound with "
-                    + "forCompany, and this builder has none. Use forCompany(companyId)." + method
-                    + ". Nothing to send");
-        }
-        return mCompanyId;
-    }
-
-    /**
      * Formats a generic group profile message.
      * Use of this method requires familiarity with the underlying Mixpanel HTTP API,
      * and it may be simpler and clearer to use the pre-built update methods. Use this
@@ -1563,8 +1318,8 @@ public class MessageBuilder {
      *
      * @throws IllegalArgumentException if properties is not intelligible as a JSONObject property, or on a
      *           hierarchical groups builder when groupKey is {@code $company_id} and groupId differs from the
-     *           company (the bound company, else the {@code $company_id} modifier)
-     * @throws IllegalStateException for hierarchical groups projects when no company is known
+     *           company named by the {@code $company_id} modifier
+     * @throws IllegalStateException on a hierarchical groups builder when modifiers has no {@code $company_id}
      * @throws UnsupportedOperationException on a hierarchical groups builder, for an operation /groups lacks
      *           (anything but $set, $set_once, $unset, $union, $remove or $delete), whether as the actionType
      *           or as a modifier key
@@ -1581,7 +1336,7 @@ public class MessageBuilder {
             throw new UnsupportedOperationException(actionType + " is not supported for group profiles on "
                     + "hierarchical groups projects. Supported operations are " + GROUP_OPERATIONS + ".");
         }
-        return buildGroupMessage(groupKey, groupId, actionType, properties, modifiers, mCompanyId);
+        return buildGroupMessage(groupKey, groupId, actionType, properties, modifiers, null);
     }
 
     private JSONObject buildGroupMessage(String groupKey, String groupId, String actionType, Object properties,
@@ -1596,7 +1351,7 @@ public class MessageBuilder {
         }
         if (mHierarchicalGroups && companyId == null && !hasCompanyIdModifier(modifiers)) {
             throw new IllegalStateException("Group profile updates for hierarchical groups projects require a "
-                    + "company. Use forCompany(companyId) to build them. Nothing to send for group "
+                    + "company. Pass it as a $company_id modifier. Nothing to send for group "
                     + groupKey + "=" + groupId);
         }
         if (mHierarchicalGroups && COMPANY_ID_GROUP_KEY.equals(groupKey)) {
@@ -1628,7 +1383,7 @@ public class MessageBuilder {
                   }
                 }
             }
-            // A numeric $company_id modifier is written as a string, as a bound company is.
+            // A numeric $company_id modifier is written as a string.
             if (mHierarchicalGroups && companyId == null && hasCompanyIdModifier(modifiers)) {
                 dataObj.put(COMPANY_ID_GROUP_KEY, String.valueOf(modifiers.get(COMPANY_ID_GROUP_KEY)));
             }
@@ -1711,8 +1466,8 @@ public class MessageBuilder {
     private static void requireCompanyGroupMatchesCompany(String groupId, Object company) {
         if (company != null && !String.valueOf(company).equals(groupId)) {
             throw new IllegalArgumentException("Group $company_id=" + groupId + " does not match company "
-                    + company + ". A company profile is updated through forCompany(" + groupId
-                    + ").companySet and the other company methods. Nothing sent");
+                    + company + ". A company profile is updated with group key $company_id, the company as "
+                    + "the group id, and the same company as the $company_id modifier. Nothing sent");
         }
     }
 
@@ -1746,8 +1501,7 @@ public class MessageBuilder {
     }
 
     /**
-     * An empty or JSONObject.NULL {@code $company_id} modifier names no company, just as
-     * {@link #forCompany(String)} rejects a null or empty id.
+     * An empty or JSONObject.NULL {@code $company_id} modifier names no company.
      */
     private static boolean hasCompanyIdModifier(JSONObject modifiers) {
         if (modifiers == null) {

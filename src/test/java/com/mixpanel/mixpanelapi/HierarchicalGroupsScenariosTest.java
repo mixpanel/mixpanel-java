@@ -60,7 +60,6 @@ public class HierarchicalGroupsScenariosTest {
     private final List<Sent> mSent = new ArrayList<>();
     private MixpanelAPI mApi;
     private MessageBuilder mBuilder;
-    private MessageBuilder mCompany;
     private MessageBuilder mLegacyBuilder;
 
     @Before
@@ -80,7 +79,6 @@ public class HierarchicalGroupsScenariosTest {
             }
         };
         mBuilder = new MessageBuilder(TOKEN, true);
-        mCompany = mBuilder.forCompany(COMPANY_ID);
         mLegacyBuilder = new MessageBuilder(TOKEN);
     }
 
@@ -168,6 +166,10 @@ public class HierarchicalGroupsScenariosTest {
 
     private static Set<String> setOf(String... values) {
         return Collections.unmodifiableSet(new HashSet<>(Arrays.asList(values)));
+    }
+
+    private static JSONObject companyModifier() {
+        return json("$company_id", COMPANY_ID);
     }
 
     private static JSONObject json(Object... keyValues) {
@@ -405,7 +407,7 @@ public class HierarchicalGroupsScenariosTest {
 
     @Test
     public void testSetCompanyProperty() {
-        send(mCompany.groupSet("$company_id", COMPANY_ID, json("tier", "enterprise")));
+        send(mBuilder.groupSet("$company_id", COMPANY_ID, json("tier", "enterprise"), companyModifier()));
 
         assertJsonEquals(json("tier", "enterprise"), onlyCompanyUpdate("$set"));
     }
@@ -414,7 +416,7 @@ public class HierarchicalGroupsScenariosTest {
 
     @Test
     public void testSetCompanyProperties() {
-        send(mCompany.groupSet("$company_id", COMPANY_ID, json("tier", "enterprise", "seats", 50)));
+        send(mBuilder.groupSet("$company_id", COMPANY_ID, json("tier", "enterprise", "seats", 50), companyModifier()));
 
         JSONObject set = (JSONObject) onlyCompanyUpdate("$set");
         assertEquals(setOf("tier", "seats"), keys(set));
@@ -426,7 +428,7 @@ public class HierarchicalGroupsScenariosTest {
 
     @Test
     public void testSetOnceCompanyProperty() {
-        send(mCompany.groupSetOnce("$company_id", COMPANY_ID, json("founded", "2020")));
+        send(mBuilder.groupSetOnce("$company_id", COMPANY_ID, json("founded", "2020"), companyModifier()));
 
         assertJsonEquals(json("founded", "2020"), onlyCompanyUpdate("$set_once"));
     }
@@ -435,7 +437,7 @@ public class HierarchicalGroupsScenariosTest {
 
     @Test
     public void testUnionCompanyProperty() {
-        send(mCompany.groupUnion("$company_id", COMPANY_ID, unionOf("regions", "us")));
+        send(mBuilder.groupUnion("$company_id", COMPANY_ID, unionOf("regions", "us"), companyModifier()));
 
         assertJsonEquals(json("regions", new JSONArray().put("us")), onlyCompanyUpdate("$union"));
     }
@@ -444,7 +446,7 @@ public class HierarchicalGroupsScenariosTest {
 
     @Test
     public void testRemoveCompanyProperty() {
-        send(mCompany.groupRemove("$company_id", COMPANY_ID, json("regions", "us")));
+        send(mBuilder.groupRemove("$company_id", COMPANY_ID, json("regions", "us"), companyModifier()));
 
         assertJsonEquals(json("regions", "us"), onlyCompanyUpdate("$remove"));
     }
@@ -453,7 +455,7 @@ public class HierarchicalGroupsScenariosTest {
 
     @Test
     public void testUnsetCompanyProperty() {
-        send(mCompany.groupUnset("$company_id", COMPANY_ID, Collections.singletonList("tier")));
+        send(mBuilder.groupUnset("$company_id", COMPANY_ID, Collections.singletonList("tier"), companyModifier()));
 
         assertJsonEquals(new JSONArray().put("tier"), onlyCompanyUpdate("$unset"));
     }
@@ -462,7 +464,7 @@ public class HierarchicalGroupsScenariosTest {
 
     @Test
     public void testSetUsersCustomGroup() {
-        send(mCompany.set(IDENTIFIED, json("team_id", TEAM_ID)));
+        send(mBuilder.set(IDENTIFIED, json("team_id", TEAM_ID)));
 
         JSONObject set = (JSONObject) onlyUserUpdate("$set");
         assertEquals(setOf("team_id"), keys(set));
@@ -473,7 +475,7 @@ public class HierarchicalGroupsScenariosTest {
 
     @Test
     public void testRemoveUsersCustomGroup() {
-        send(mCompany.unset(IDENTIFIED, Collections.singletonList("team_id")));
+        send(mBuilder.unset(IDENTIFIED, Collections.singletonList("team_id")));
 
         assertJsonEquals(new JSONArray().put("team_id"), onlyUserUpdate("$unset"));
     }
@@ -482,7 +484,7 @@ public class HierarchicalGroupsScenariosTest {
 
     @Test
     public void testSetCustomGroupProperty() {
-        send(mCompany.groupSet("team_id", TEAM_ID, json("name", "Platform")));
+        send(mBuilder.groupSet("team_id", TEAM_ID, json("name", "Platform"), companyModifier()));
 
         assertJsonEquals(json("name", "Platform"), onlyCustomGroupUpdate("$set"));
     }
@@ -491,7 +493,7 @@ public class HierarchicalGroupsScenariosTest {
 
     @Test
     public void testSetCustomGroupProperties() {
-        send(mCompany.groupSet("team_id", TEAM_ID, json("name", "Platform", "size", 8)));
+        send(mBuilder.groupSet("team_id", TEAM_ID, json("name", "Platform", "size", 8), companyModifier()));
 
         JSONObject set = (JSONObject) onlyCustomGroupUpdate("$set");
         assertEquals(setOf("name", "size"), keys(set));
@@ -503,7 +505,7 @@ public class HierarchicalGroupsScenariosTest {
 
     @Test
     public void testSetOnceCustomGroupProperty() {
-        send(mCompany.groupSetOnce("team_id", TEAM_ID, json("created", "today")));
+        send(mBuilder.groupSetOnce("team_id", TEAM_ID, json("created", "today"), companyModifier()));
 
         assertJsonEquals(json("created", "today"), onlyCustomGroupUpdate("$set_once"));
     }
@@ -512,7 +514,7 @@ public class HierarchicalGroupsScenariosTest {
 
     @Test
     public void testUnionCustomGroupProperty() {
-        send(mCompany.groupUnion("team_id", TEAM_ID, unionOf("tools", "jira")));
+        send(mBuilder.groupUnion("team_id", TEAM_ID, unionOf("tools", "jira"), companyModifier()));
 
         assertJsonEquals(json("tools", new JSONArray().put("jira")), onlyCustomGroupUpdate("$union"));
     }
@@ -521,7 +523,7 @@ public class HierarchicalGroupsScenariosTest {
 
     @Test
     public void testRemoveCustomGroupProperty() {
-        send(mCompany.groupRemove("team_id", TEAM_ID, json("tools", "jira")));
+        send(mBuilder.groupRemove("team_id", TEAM_ID, json("tools", "jira"), companyModifier()));
 
         assertJsonEquals(json("tools", "jira"), onlyCustomGroupUpdate("$remove"));
     }
@@ -530,7 +532,7 @@ public class HierarchicalGroupsScenariosTest {
 
     @Test
     public void testUnsetCustomGroupProperty() {
-        send(mCompany.groupUnset("team_id", TEAM_ID, Collections.singletonList("name")));
+        send(mBuilder.groupUnset("team_id", TEAM_ID, Collections.singletonList("name"), companyModifier()));
 
         assertJsonEquals(new JSONArray().put("name"), onlyCustomGroupUpdate("$unset"));
     }
@@ -539,7 +541,7 @@ public class HierarchicalGroupsScenariosTest {
 
     @Test
     public void testDeleteCompany() {
-        send(mCompany.groupDelete("$company_id", COMPANY_ID));
+        send(mBuilder.groupDelete("$company_id", COMPANY_ID, companyModifier()));
 
         assertJsonEquals(new JSONObject(), onlyCompanyUpdate("$delete"));
     }
@@ -548,7 +550,7 @@ public class HierarchicalGroupsScenariosTest {
 
     @Test
     public void testDeleteCustomGroup() {
-        send(mCompany.groupDelete("team_id", TEAM_ID));
+        send(mBuilder.groupDelete("team_id", TEAM_ID, companyModifier()));
 
         assertJsonEquals(new JSONObject(), onlyCustomGroupUpdate("$delete"));
     }
@@ -636,7 +638,6 @@ public class HierarchicalGroupsScenariosTest {
     public void testWhitespaceOnlyIdsAreUnsupported() {
         assertThrows(IllegalArgumentException.class, () -> MixpanelIdentity.builder().userId("  ").companyId(COMPANY_ID));
         assertThrows(IllegalArgumentException.class, () -> MixpanelIdentity.builder().userId(USER_ID).companyId(" "));
-        assertThrows(IllegalArgumentException.class, () -> mBuilder.forCompany(" "));
         assertThrows(IllegalArgumentException.class, () -> mBuilder.event("$company: |$user:" + USER_ID, "Signup", null));
         assertThrows(IllegalArgumentException.class, () -> mBuilder.set("$company: |$user:  ", json("plan", "pro")));
         assertNothingSent();
