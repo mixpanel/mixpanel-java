@@ -1,5 +1,12 @@
 # Changelog
 
+## [v1.13.0](https://github.com/mixpanel/mixpanel-java/tree/v1.13.0) (2026-12-01)
+
+### Features
+- hierarchical groups support ([#106](https://github.com/mixpanel/mixpanel-java/pull/106))
+
+[Full Changelog](https://github.com/mixpanel/mixpanel-java/compare/v1.12.0...v1.13.0)
+
 ## [v1.12.0](https://github.com/mixpanel/mixpanel-java/tree/v1.12.0) (2026-11-23)
 
 ### Features
