@@ -32,7 +32,7 @@ This package provides a bridge between Mixpanel's native feature flags implement
 ### Gradle
 
 ```groovy
-implementation 'com.mixpanel:mixpanel-java-openfeature:0.3.0'
+implementation 'com.mixpanel:mixpanel-java-openfeature:0.3.1'
 ```
 
 You will also need the OpenFeature Java SDK:
@@ -41,7 +41,7 @@ You will also need the OpenFeature Java SDK:
 <dependency>
     <groupId>dev.openfeature</groupId>
     <artifactId>sdk</artifactId>
-    <version>0.3.1</version>
+    <version>1.20.1</version>
 </dependency>
 ```
 
