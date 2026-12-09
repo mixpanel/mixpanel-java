@@ -59,7 +59,7 @@ jobs:
         run: |
           git fetch --no-tags origin "+refs/heads/${DEFAULT_BRANCH}:refs/remotes/origin/${DEFAULT_BRANCH}"
           SHA=$(git rev-parse HEAD)
-          if ! git merge-base --is-ancestor "$SHA" "origin/${DEFAULT_BRANCH}"; then
+          if ! git merge-base --is-ancestor "$SHA" "refs/remotes/origin/${DEFAULT_BRANCH}"; then
             echo "::error::Ref '${INPUT_REF:-<default>}' ($SHA) is not on ${DEFAULT_BRANCH}. Only commits already merged to ${DEFAULT_BRANCH} can be published."
             exit 1
           fi
