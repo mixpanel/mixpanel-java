@@ -1,5 +1,9 @@
 # Changelog
 
+## [v1.13.1](https://github.com/mixpanel/mixpanel-java/tree/v1.13.1) (2026-12-09)
+
+[Full Changelog](https://github.com/mixpanel/mixpanel-java/compare/v1.13.0...v1.13.1)
+
 ## [v1.13.0](https://github.com/mixpanel/mixpanel-java/tree/v1.13.0) (2026-12-01)
 
 ### Features
