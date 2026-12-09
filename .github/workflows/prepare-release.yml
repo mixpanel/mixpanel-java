@@ -68,6 +68,7 @@ jobs:
           echo "poms=$(echo "$MODULE_CONFIG" | jq -c '.poms')" >> "$GITHUB_OUTPUT"
           echo "changelog=$(echo "$MODULE_CONFIG" | jq -r '.changelog')" >> "$GITHUB_OUTPUT"
           echo "readme=$(echo "$MODULE_CONFIG" | jq -r '.readme')" >> "$GITHUB_OUTPUT"
+          echo "artifact_ids=$(echo "$MODULE_CONFIG" | jq -r '.artifact_ids | join(" ")')" >> "$GITHUB_OUTPUT"
           echo "branch=release/${MODULE}/${VERSION}" >> "$GITHUB_OUTPUT"
 
       - name: Validate version not already released
@@ -100,13 +101,19 @@ jobs:
           TAG: ${{ steps.config.outputs.tag }}
           README: ${{ steps.config.outputs.readme }}
           VERSION: ${{ inputs.version }}
+          ARTIFACT_IDS: ${{ steps.config.outputs.artifact_ids }}
         run: |
           DATE=$(date +"%B %d, %Y")
           sed -i -E \
             "s|^##### _.*_ - \[.*\]\(.*\)|##### _${DATE}_ - [${TAG}](${REPO_URL}/releases/tag/${TAG})|" \
             "$README"
-          # Update inline <version>...</version> examples in the README
-          sed -i -E "s|<version>[0-9]+\.[0-9]+\.[0-9]+(-[a-zA-Z0-9.]+)?</version>|<version>${VERSION}</version>|g" "$README"
+          # Update install snippets for this module's own artifacts only
+          for ARTIFACT in $ARTIFACT_IDS; do
+            # Maven: <artifactId>ARTIFACT</artifactId> followed by <version>...</version>
+            ARTIFACT="$ARTIFACT" perl -0pi -e 's|(<artifactId>\Q$ENV{ARTIFACT}\E</artifactId>\s*<version>)[^<]+(</version>)|${1}$ENV{VERSION}${2}|g' "$README"
+            # Gradle: com.mixpanel:ARTIFACT:VERSION
+            ARTIFACT="$ARTIFACT" perl -pi -e 's|(com\.mixpanel:\Q$ENV{ARTIFACT}\E:)[0-9][0-9A-Za-z.+-]*|${1}$ENV{VERSION}|g' "$README"
+          done
 
       - name: Generate changelog
         env:
@@ -149,13 +156,20 @@ jobs:
           CHANGELOG_FILE: ${{ steps.config.outputs.changelog }}
           README: ${{ steps.config.outputs.readme }}
           BRANCH: ${{ steps.config.outputs.branch }}
+          ARTIFACT_IDS: ${{ steps.config.outputs.artifact_ids }}
         run: |
+          ARTIFACTS=$(echo "$ARTIFACT_IDS" | sed -E 's/([^ ]+)/`\1`/g; s/ / and /g')
+          if [ "$(echo "$ARTIFACT_IDS" | wc -w)" -gt 1 ]; then
+            ARTIFACT_NOTE="${ARTIFACTS} ship together at the same version."
+          else
+            ARTIFACT_NOTE="Publishes ${ARTIFACTS}."
+          fi
           gh pr create \
             --title "release: prepare ${MODULE} ${VERSION}" \
             --body "$(cat <<EOF
           ## Release ${MODULE} ${VERSION}
 
-          This PR prepares the ${MODULE} module for release. Both \`mixpanel-java\` and \`mixpanel-java-extension-jackson\` ship together at the same version.
+          This PR prepares the ${MODULE} module for release. ${ARTIFACT_NOTE}
 
           ### Changes
           - Bumps \`<version>\` to \`${VERSION}\` in all module poms
