@@ -1,5 +1,12 @@
 # Changelog
 
+## [openfeature/v0.3.1](https://github.com/mixpanel/mixpanel-java/tree/openfeature/v0.3.1) (2026-12-09)
+
+### Chores
+- bump mixpanel-java to 1.13.1 ([#118](https://github.com/mixpanel/mixpanel-java/pull/118))
+
+[Full Changelog](https://github.com/mixpanel/mixpanel-java/compare/openfeature/v0.3.0...openfeature/v0.3.1)
+
 ## [openfeature/v0.3.0](https://github.com/mixpanel/mixpanel-java/tree/openfeature/v0.3.0) (2026-11-24)
 
 ### Features
