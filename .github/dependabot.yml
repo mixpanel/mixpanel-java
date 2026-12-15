@@ -2,12 +2,32 @@ version: 2
 updates:
   - package-ecosystem: "maven"
     directory: "/"
+    commit-message:
+      prefix: "chore"
+    schedule:
+      interval: "weekly"
+    cooldown:
+      default-days: 30
+  - package-ecosystem: "maven"
+    directory: "/mixpanel-java-extension-jackson"
+    commit-message:
+      prefix: "chore"
+    schedule:
+      interval: "weekly"
+    cooldown:
+      default-days: 30
+  - package-ecosystem: "maven"
+    directory: "/openfeature-provider"
+    commit-message:
+      prefix: "chore"
     schedule:
       interval: "weekly"
     cooldown:
       default-days: 30
   - package-ecosystem: "github-actions"
     directory: "/"
+    commit-message:
+      prefix: "chore"
     schedule:
       interval: "weekly"
     cooldown:
