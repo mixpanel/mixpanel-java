@@ -43,12 +43,20 @@ jobs:
     - name: Generate JavaDoc
       run: mvn javadoc:javadoc
 
+    - name: Install core library to local Maven repository
+      run: mvn install -DskipTests -Dgpg.skip=true
+
+    - name: Run Jackson extension tests
+      run: cd mixpanel-java-extension-jackson && mvn clean test
+
     - name: Upload test results
       if: always()
       uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
       with:
         name: test-results-java-${{ matrix.java-version }}
-        path: target/surefire-reports/
+        path: |
+          target/surefire-reports/
+          mixpanel-java-extension-jackson/target/surefire-reports/
 
   test-openfeature-provider:
     runs-on: ubuntu-latest
