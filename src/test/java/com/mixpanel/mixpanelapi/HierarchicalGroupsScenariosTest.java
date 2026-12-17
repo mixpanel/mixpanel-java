@@ -39,8 +39,8 @@ public class HierarchicalGroupsScenariosTest {
     private static final String IMPORT = "/import";
 
     private static final Set<String> EVENT_KEYS = setOf("event", "properties");
-    private static final Set<String> EVENT_PROPERTY_KEYS = setOf("token", "time", "mp_lib");
-    private static final Set<String> IMPORT_PROPERTY_KEYS = setOf("token", "time", "mp_lib", "$insert_id");
+    private static final Set<String> EVENT_PROPERTY_KEYS = setOf("token", "time", "mp_lib", "$lib_version");
+    private static final Set<String> IMPORT_PROPERTY_KEYS = setOf("token", "time", "mp_lib", "$lib_version", "$insert_id");
     private static final Set<String> GROUP_MESSAGE_KEYS = setOf("$token", "$group_key", "$group_id", "$time",
             "$company_id");
 

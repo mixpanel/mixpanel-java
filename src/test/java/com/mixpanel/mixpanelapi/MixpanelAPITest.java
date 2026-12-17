@@ -13,6 +13,7 @@ import java.util.zip.GZIPInputStream;
 
 import com.mixpanel.mixpanelapi.featureflags.config.LocalFlagsConfig;
 import com.mixpanel.mixpanelapi.featureflags.config.RemoteFlagsConfig;
+import com.mixpanel.mixpanelapi.featureflags.util.VersionUtil;
 import com.mixpanel.mixpanelapi.internal.OrgJsonSerializer;
 
 import org.json.JSONArray;
@@ -121,6 +122,27 @@ public class MixpanelAPITest extends TestCase
         mIpEventsMessages = sawData.get("events url?ip=1");
         mIpPeopleMessages = sawData.get("people url?ip=1");
         mIpGroupMessages = sawData.get("groups url?ip=1");
+    }
+
+    public void testEventsSendLibVersion() {
+        String version = VersionUtil.getVersion();
+
+        JSONObject event = mBuilder.event("a distinct id", "login", mSampleProps);
+        JSONObject props = event.getJSONObject("message").getJSONObject("properties");
+        assertEquals("jdk", props.getString("mp_lib"));
+        assertEquals(version, props.getString("$lib_version"));
+
+        JSONObject imported = mBuilder.importEvent("a distinct id", "Historical Event", new JSONObject());
+        JSONObject importProps = imported.getJSONObject("message").getJSONObject("properties");
+        assertEquals("jdk", importProps.getString("mp_lib"));
+        assertEquals(version, importProps.getString("$lib_version"));
+    }
+
+    public void testEventsKeepCallerLibVersion() {
+        JSONObject props = new JSONObject();
+        props.put("$lib_version", "custom");
+        JSONObject event = mBuilder.event("a distinct id", "login", props);
+        assertEquals("custom", event.getJSONObject("message").getJSONObject("properties").getString("$lib_version"));
     }
 
     public void testEmptyJSON() {

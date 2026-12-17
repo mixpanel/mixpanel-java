@@ -18,6 +18,8 @@ import org.json.JSONArray;
 import org.json.JSONException;
 import org.json.JSONObject;
 
+import com.mixpanel.mixpanelapi.featureflags.util.VersionUtil;
+
 /**
  * This class writes JSONObjects of a form appropriate to send as Mixpanel events and
  * updates to profiles via the MixpanelAPI class.
@@ -135,6 +137,7 @@ public class MessageBuilder {
             if (! propertiesObj.has("token")) propertiesObj.put("token", mToken);
             if (! propertiesObj.has("time")) propertiesObj.put("time", time);
             if (! propertiesObj.has("mp_lib")) propertiesObj.put("mp_lib", "jdk");
+            if (! propertiesObj.has("$lib_version")) propertiesObj.put("$lib_version", VersionUtil.getVersion());
 
             if (distinctId != null)
                 propertiesObj.put("distinct_id", distinctId);
@@ -347,6 +350,7 @@ public class MessageBuilder {
             }
             
             if (! propertiesObj.has("mp_lib")) propertiesObj.put("mp_lib", "jdk");
+            if (! propertiesObj.has("$lib_version")) propertiesObj.put("$lib_version", VersionUtil.getVersion());
 
             if (distinctId != null)
                 propertiesObj.put("distinct_id", distinctId);
